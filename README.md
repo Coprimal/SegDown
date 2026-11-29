@@ -24,7 +24,15 @@
 
 ## Install
 
-1. Install the tools SegDown uses, with [Homebrew](https://brew.sh):
+With [Homebrew](https://brew.sh), one command installs SegDown and the tools it uses (yt-dlp, ffmpeg, deno):
+
+```sh
+brew install --cask coprimal/tap/segdown
+```
+
+Or by hand:
+
+1. Install the tools SegDown uses, with Homebrew:
 
    ```sh
    brew install yt-dlp ffmpeg deno

@@ -8,7 +8,8 @@ user's own messages direct the flow.
 This is a **version bump + changelog + ship** workflow for SegDown. The release runs
 **entirely on this machine** (`docs/RELEASING.md`, a local-only setup manual): XcodeGen →
 universal archive → Developer ID sign → notarize → zip + DMG + extension zip → AMO-signed
-Firefox add-on → GitHub Release → Sparkle appcast + `firefox-updates.json` → GitHub Pages. There
+Firefox add-on → GitHub Release → Sparkle appcast + `firefox-updates.json` → GitHub Pages →
+Homebrew cask (`Casks/segdown.rb` in the tap `Coprimal/homebrew-tap`, `brew install --cask coprimal/tap/segdown`). There
 is no CI release workflow; the only workflow is `pages.yml`, which publishes `appcast.xml` and
 `firefox-updates.json` to Pages (nothing else).
 
@@ -17,7 +18,7 @@ This **Before** section handles prep (commits → version → changelog → file
 
 **Fully autonomous — never ask the user anything.** Running `/cf-ship` is the approval for
 the whole flow: version bump, changelog, commit, push to `main`, and `scripts/ship.sh`
-(public GitHub Release + appcast). Do not ask to confirm the version, do not ask to review
+(public GitHub Release + appcast + Homebrew cask). Do not ask to confirm the version, do not ask to review
 the changelog, do not ask before pushing or before `ship.sh`. Decide with the rules below and
 keep going. These overrides beat the generic cf-ship rules:
 
@@ -71,6 +72,9 @@ gh repo view Coprimal/SegDown --json visibility --jq .visibility
 security find-generic-password -s segdown-amo-jwt-issuer >/dev/null
 security find-generic-password -s segdown-amo-jwt-secret >/dev/null
 command -v jq && command -v npx && node -p 'process.versions.node.split(".")[0]'
+
+# 8. Push rights on the Homebrew tap
+gh api repos/Coprimal/homebrew-tap --jq .permissions.push
 ```
 
 - Check 0, integrity (runs first): `me` must be non-empty, and every line must end in `<$me>` or
@@ -91,7 +95,7 @@ command -v jq && command -v npx && node -p 'process.versions.node.split(".")[0]'
 - Check 1, dirty tree: if the only tracked changes (staged or not) are in `CHANGELOG.md`,
   `project.yml`, `extension/manifest.json`, `appcast.xml` and/or `firefox-updates.json`, they may be leftovers of an
   earlier `/cf-ship` that stopped before its commit, or the user's own edits. Do this only
-  **after checks 2–7 pass**. Never discard them: set them aside recoverably with
+  **after checks 2–8 pass**. Never discard them: set them aside recoverably with
   `git stash push -m "cf-ship leftover $(date +%F)" -- <only the listed files that have tracked
   changes>` (covers staged and unstaged changes). Immediately print the stash name and "restore
   with `git stash pop`", and repeat that line in every later stop message and in the Step A2
@@ -116,6 +120,9 @@ command -v jq && command -v npx && node -p 'process.versions.node.split(".")[0]'
 - Check 7: both Keychain lookups succeed, `jq` and `npx` are found and node prints 20 or more. Otherwise
   stop with `docs/RELEASING.md §0` "Firefox add-on signing (AMO)". Never print the secrets
   (no `-w` here).
+- Check 8: must print `true` (`scripts/publish-cask.sh` commits the cask to the tap). Anything
+  else → stop: "gh has no push rights on Coprimal/homebrew-tap — `gh auth login` with an account
+  that can push there". Never change the tap's access yourself.
 
 ### Resume (check right after B0)
 
@@ -150,9 +157,9 @@ command -v jq && command -v npx && node -p 'process.versions.node.split(".")[0]'
     (it would wipe `release/export/` and notarize again). Resume by hand from the repo root:
     `scripts/build-firefox-addon.sh` (HEAD is the release commit; it reuses an already signed
     `.xpi`), then `scripts/publish-release.sh --yes release/export/SegDown-X.Y.Z.zip`, then
-    `scripts/publish-appcast.sh release/export/SegDown-X.Y.Z.zip`. If the Firefox script fails
-    again, still run the other two (they only warn without the `.xpi`) and report the Firefox
-    failure in the summary.
+    `scripts/publish-appcast.sh release/export/SegDown-X.Y.Z.zip`, then
+    `GH_REPO=Coprimal/SegDown scripts/publish-cask.sh X.Y.Z`. If the Firefox script fails again, still run the
+    others (they only warn without the `.xpi`) and report the Firefox failure in the summary.
 - **(c) Half-shipped release.** Tag `vX.Y.Z` exists on origin AND
   `git show origin/main:appcast.xml 2>/dev/null | grep -qF '/vX.Y.Z/'` fails (also when
   `appcast.xml` is absent). This is decided from remote state only, whatever the `HEAD` subject is
@@ -195,10 +202,18 @@ command -v jq && command -v npx && node -p 'process.versions.node.split(".")[0]'
     `release/export/SegDown-X.Y.Z.zip` when that exists, and always checks the app inside: only
     `SegDown.app` at the zip root, team `86H6CNLN4C` (codesign), `codesign --verify --deep
     --strict`, "Notarized Developer ID" (spctl) and `CFBundleShortVersionString` == `X.Y.Z`.
-    If it refuses, STOP and report its error (never sign the zip another way). Otherwise print
-    the summary (Step A2) and stop.
+    If it refuses, STOP and report its error (never sign the zip another way). Otherwise run
+    `GH_REPO=Coprimal/SegDown scripts/publish-cask.sh X.Y.Z`, check the feeds and the cask, print the summary
+    (Step A2) and stop.
+- **(c2) Cask behind.** Tag `vX.Y.Z` exists on origin, the appcast on `origin/main` has
+  `/vX.Y.Z/`, but the tap's cask is another version: `gh api repos/Coprimal/homebrew-tap/contents/Casks/segdown.rb --jq .content | base64 -D | grep -qF 'version "X.Y.Z"'`
+  fails on a fetched file, or the file is missing (a 404). If `gh api` itself fails for another
+  reason (network, rate limit, auth), STOP and report it instead. The last step of
+  `scripts/ship.sh` failed: run `GH_REPO=Coprimal/SegDown scripts/publish-cask.sh X.Y.Z` (it reads the sha256 from
+  the release asset; no local file needed), check the cask, print the summary (Step A2) and stop
+  (skip the feed checks after A1: (c2) pushes no appcast commit).
 - **(d)** Otherwise (no tag for `X.Y.Z` on origin and `HEAD` is not its release commit, or the
-  tag exists and the appcast already has it) → normal flow from Step B1.
+  tag exists and both the appcast and the cask already have it) → normal flow from Step B1.
 
 ### Step B1: Collect unreleased commits
 
@@ -336,8 +351,8 @@ With a notary profile override, put it on the same command line:
 Before building it refuses: a branch other than `main`, `HEAD` != `origin/main`, `gh` not
 authenticated, a dirty tree of tracked files, an `extension/manifest.json` `"version"` (at
 `HEAD`) other than `MARKETING_VERSION`, no `## [X.Y.Z]` section in `CHANGELOG.md`, an
-existing tag `vX.Y.Z`, locally or on origin (use Resume), missing AMO Keychain items, or no
-`jq` / `npx` / node 20+. Then it chains:
+existing tag `vX.Y.Z`, locally or on origin (use Resume), missing AMO Keychain items, no
+`jq` / `npx` / node 20+, or no push rights on `Coprimal/homebrew-tap`. Then it chains:
 
 1. `build-and-notarize.sh` — guards (Xcode 27+, one Developer ID identity of team `86H6CNLN4C`,
    `SUPublicEDKey`, exact `SUFeedURL`, notary profile, manifest version) → `xcodegen generate` →
@@ -356,8 +371,12 @@ existing tag `vX.Y.Z`, locally or on origin (use Resume), missing AMO Keychain i
    `firefox-updates.json`, commits `chore(release): appcast vX.Y.Z` and pushes `appcast.xml` and
    `firefox-updates.json` (Pages deploys them in ~1 min), then copies both files to the old-feed
    mirror that builds <= 0.7.5 read (`scripts/sync-feed-mirror.sh`, see `CONTRIBUTING.md`).
+5. `publish-cask.sh` — reads the DMG's sha256 from the release asset's `digest`, renders
+   `Casks/segdown.rb` and commits it to `Coprimal/homebrew-tap` (`segdown X.Y.Z`) through the GitHub API;
+   does nothing when the tap already has it. Nothing changes in this repo.
 
-Then verify the feeds before the summary:
+Then verify the feeds before the summary (also when `ship.sh` stopped at Step 5/5: the release and
+appcast are out, so run the feed checks, then the cask retry below):
 
 ```bash
 # The pages.yml run of the appcast commit (retry until it prints an id; `-L 1` may show the previous run)
@@ -369,7 +388,9 @@ curl -fsSL https://segdown.coprimal.dev/firefox-updates.json | grep -F '/vX.Y.Z/
 
 `ship.sh` must have printed `mirror updated` or `mirror already current` for both files; after a
 `warning: old-feed mirror not synced`, run `scripts/sync-feed-mirror.sh` and report it. The same
-checks follow `publish-appcast.sh` in Resume (c).
+checks follow `publish-appcast.sh` in Resume (c). Then check the cask with the `gh api repos/Coprimal/homebrew-tap/contents/Casks/segdown.rb --jq .content | base64 -D | grep -qF 'version "X.Y.Z"'`
+command of Resume (c2); if it fails, run `GH_REPO=Coprimal/SegDown scripts/publish-cask.sh X.Y.Z` once and check again,
+and STOP with its error if it still fails.
 
 If Keychain prompts appear (codesign, notarytool, generate_appcast), the user clicks **Always Allow**.
 
@@ -381,6 +402,7 @@ Shipped (local flow):
   GitHub Release: https://github.com/Coprimal/SegDown/releases/tag/vX.Y.Z
   Appcast: https://segdown.coprimal.dev/appcast.xml
   Firefox updates: https://segdown.coprimal.dev/firefox-updates.json
+  Homebrew: brew install --cask coprimal/tap/segdown (Coprimal/homebrew-tap)
 ```
 
 ---
@@ -400,7 +422,8 @@ Shipped (local flow):
 - **Only commit these files per release:** `CHANGELOG.md`, `project.yml`,
   `extension/manifest.json` in the release commit (only those that changed on the first
   release), and `appcast.xml` and `firefox-updates.json`, committed by `publish-appcast.sh`. The only other allowed commit
-  is the optional separate `docs(skill): <summary>` commit of this SKILL.md (below). Never stage
+  is the optional separate `docs(skill): <summary>` commit of this SKILL.md (below). `scripts/publish-cask.sh`
+  commits only to the tap `Coprimal/homebrew-tap`, never here. Never stage
   `release/`, keys, anything under `docs/`, or untracked files.
 - **Always print the changelog section** in the chat (Step B3) — for the record, not for review.
 - **If a step is unclear, pick the most conservative option and continue** (e.g. PATCH over

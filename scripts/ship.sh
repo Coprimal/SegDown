@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 #
-# ship.sh - End-to-end local release: build -> sign -> notarize -> GitHub Release -> appcast.
+# ship.sh - End-to-end local release: build -> sign -> notarize -> GitHub Release -> appcast
+#           -> Homebrew cask.
 #
 # Run this AFTER the version-bump commit (project.yml + extension/manifest.json + CHANGELOG.md)
 # is pushed to main.
-# It chains the four release scripts in sequence with no interactive prompts.
+# It chains the four release scripts and scripts/publish-cask.sh in sequence with no interactive prompts.
 # Before building it requires: branch main, HEAD == origin/main (only pushed commits ship),
 # a clean tree of tracked files, gh authenticated, extension/manifest.json "version" ==
 # MARKETING_VERSION, a `## [X.Y.Z]` CHANGELOG.md section, no existing tag vX.Y.Z, the AMO
-# Keychain items, jq, npx and node >= 20.
+# Keychain items, jq, npx, node >= 20 and push rights on the Homebrew tap (TAP_REPO).
 # The notary profile env (SEGDOWN_NOTARY_PROFILE) passes through to build-and-notarize.sh.
 #
 # Prereqs (one-time - docs/RELEASING.md):
@@ -17,6 +18,7 @@
 #   - Sparkle EdDSA key (generate_keys --account SegDown) + SUPublicEDKey in Info.plist
 #   - Xcode 27+ selected (required for the Icon Composer .icon) and xcodegen installed
 #   - gh CLI authenticated
+#   - push rights on the Homebrew tap Coprimal/homebrew-tap (TAP_REPO), for scripts/publish-cask.sh
 #   - AMO API key in the login Keychain (segdown-amo-jwt-issuer, segdown-amo-jwt-secret), jq and
 #     node >= 20 (npx) for the Firefox add-on (scripts/build-firefox-addon.sh)
 #
@@ -43,6 +45,12 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
 fi
 
 gh auth status >/dev/null 2>&1 || { echo "error: gh is not authenticated - run 'gh auth login'." >&2; exit 1; }
+
+# The last step (publish-cask.sh) commits to the tap: check push rights now, not after the release is public.
+TAP_REPO="${TAP_REPO:-Coprimal/homebrew-tap}"
+export TAP_REPO
+[[ "$(gh api "repos/$TAP_REPO" --jq .permissions.push 2>/dev/null)" == "true" ]] \
+  || { echo "error: gh has no push rights on the Homebrew tap $TAP_REPO (set TAP_REPO, or use an account that can push)." >&2; exit 1; }
 
 # Tracked files only: untracked files are ignored.
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
@@ -95,7 +103,7 @@ echo "========================================"
 echo
 
 # Step 1 - Build, sign, notarize, DMG (Keychain prompt -> Always Allow)
-echo "==> Step 1/4: build + notarize"
+echo "==> Step 1/5: build + notarize"
 scripts/build-and-notarize.sh
 
 if [[ "$(git rev-parse HEAD)" != "$release_sha" || -n "$(git status --porcelain --untracked-files=no)" ]]; then
@@ -107,20 +115,28 @@ fi
 echo "$release_sha" > release/export/.ship-built
 
 # Step 2 - Sign the Firefox add-on on AMO (unlisted) into release/export/
-echo "==> Step 2/4: Firefox add-on"
+echo "==> Step 2/5: Firefox add-on"
 scripts/build-firefox-addon.sh
 
 # Step 3 - Tag + GitHub Release (zip, DMG, extension zip and Firefox .xpi uploaded)
-echo "==> Step 3/4: tag + GitHub Release"
+echo "==> Step 3/5: tag + GitHub Release"
 scripts/publish-release.sh --yes "$ZIP"
 
 # Step 4 - Generate + commit + push the appcast and firefox-updates.json
-echo "==> Step 4/4: appcast"
+echo "==> Step 4/5: appcast"
 scripts/publish-appcast.sh "$ZIP"
+
+# Step 5 - Homebrew cask in the tap (re-runnable on its own if it fails)
+echo "==> Step 5/5: Homebrew cask"
+# Same repo as publish-release.sh (it hard-codes Coprimal/SegDown), whatever GH_REPO the shell has.
+GH_REPO=Coprimal/SegDown scripts/publish-cask.sh "$VERSION" \
+  || { echo "error: the release and appcast are out, but the cask was not updated." >&2
+       echo "       fix the cause, then run: GH_REPO=Coprimal/SegDown scripts/publish-cask.sh $VERSION" >&2; exit 1; }
 
 echo
 echo "========================================"
 echo "  SegDown v$VERSION shipped!"
 echo "  GitHub : https://github.com/Coprimal/SegDown/releases/tag/v$VERSION"
 echo "  Appcast: https://segdown.coprimal.dev/appcast.xml (live in ~1 min)"
+echo "  Brew   : brew install --cask coprimal/tap/segdown"
 echo "========================================"
