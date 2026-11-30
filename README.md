@@ -8,6 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-blue)
+[![Download](https://img.shields.io/github/v/release/Coprimal/SegDown?label=Download%20.dmg&logo=apple)](https://github.com/Coprimal/SegDown/releases/latest)
 
 <img src="assets/poster.jpg" width="100%" alt="SegDown: three ranges marked on a video's timeline, each saved as its own mp4">
 
