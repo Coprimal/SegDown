@@ -169,15 +169,29 @@ struct CommandBuilderTests {
         // `--print` implies `--quiet`, which hides the progress lines; `--no-quiet` keeps them.
         let printing = args(printTitle: true)
         let print = try #require(printing.firstIndex(of: "--print"))
-        #expect(Array(printing[print..<print + 3])
-            == ["--print", "before_dl:segdown-title:%(extractor_key)s:%(title)s", "--no-quiet"])
-        #expect(print + 3 <= (printing.firstIndex(of: "--") ?? -1))
-        #expect(!args(printTitle: false).contains("--print"))
+        #expect(Array(printing[print..<print + 5]) == [
+            "--print", "before_dl:segdown-height:%(height)s",
+            "--print", "before_dl:segdown-title:%(extractor_key)s:%(title)s", "--no-quiet",
+        ])
+        #expect(print + 5 <= (printing.firstIndex(of: "--") ?? -1))
+        // The height is always printed; the title only when asked.
+        let plain = args(printTitle: false)
+        #expect(plain.filter { $0 == "--print" }.count == 1)
+        #expect(plain.contains("before_dl:segdown-height:%(height)s"))
+        #expect(plain.contains("--no-quiet"))
 
         #expect(CommandBuilder.printedTitle("segdown-title:Youtube:Big Buck Bunny: 4K") == "Big Buck Bunny: 4K")
         // The generic extractor's title is the tab's own `<title>`.
         #expect(CommandBuilder.printedTitle("segdown-title:Generic:src") == nil)
         #expect(CommandBuilder.printedTitle("[download]  42.0% of 1.00MiB") == nil)
+    }
+
+    @Test func ytDlpPrintedHeightIsAPlausibleInteger() {
+        #expect(CommandBuilder.printedHeight("segdown-height:1080") == 1080)
+        #expect(CommandBuilder.printedHeight("segdown-height:NA") == nil)
+        #expect(CommandBuilder.printedHeight("segdown-height:0") == nil)
+        #expect(CommandBuilder.printedHeight("segdown-height:99999") == nil)
+        #expect(CommandBuilder.printedHeight("segdown-title:Youtube:1080") == nil)
     }
 
     @Test func ytDlpSortsByMaxHeightOnlyWhenSet() throws {

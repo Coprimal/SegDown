@@ -178,6 +178,7 @@ public actor JobRunner {
         final.fraction = final.state == .done ? 1 : tracker.fraction
         final.bytes = tracker.bytes
         final.fallbackUsed = tracker.fallbackUsed ? true : nil
+        final.height = tracker.height
         final.title = Self.printedTitle(titleLine, replacing: request.title)
         try? FileManager.default.removeItem(at: tempDirectory)
         jobs[id] = nil
@@ -391,6 +392,7 @@ public actor JobRunner {
         guard let selection = playlist.pickVariant() else {
             throw JobError.invalid("The HLS master playlist has no playable variant")
         }
+        tracker.setHeight(selection.variant.resolution?.height)
         return (selection.variant.url, selection.audioURL)
     }
 
@@ -413,6 +415,7 @@ public actor JobRunner {
               selection.variant.url.absoluteString == variantURL.absoluteString else {
             return (variantURL, nil)
         }
+        tracker.setHeight(selection.variant.resolution?.height)
         return (variantURL, selection.audioURL)
     }
 
@@ -454,6 +457,7 @@ public actor JobRunner {
             guard let selection = playlist.pickVariant() else {
                 throw JobError.invalid("The HLS master playlist has no playable variant")
             }
+            tracker.setHeight(selection.variant.resolution?.height)
             let url = selection.variant.url
             return try await downloadMedia(
                 id: id, url: url, kind: .hls, headers: DisguisedHLS.scoped(headers, for: url, source: baseURL),
@@ -577,6 +581,7 @@ public actor JobRunner {
     ) async throws -> [URL] {
         tracker.begin(index: 0, message: "Reading manifest")
         let manifest = try await DASHManifest.fetch(url, headers: headers)
+        tracker.setHeight(manifest.video.height)
         var request = request
         if [manifest.video, manifest.audio].contains(where: { $0.map(Self.mustReencode) ?? false }) {
             request.precision = .precise
@@ -895,7 +900,9 @@ public actor JobRunner {
         )
         tracker.begin(index: 0, message: "Downloading segment 1 of \(segments.count)")
         try await runProcess(.ytDlp, executable: ytDlp, arguments: arguments, jobID: id) { stream, line in
-            if let titleLine, stream == .stdout, let title = CommandBuilder.printedTitle(line) {
+            if stream == .stdout, let height = CommandBuilder.printedHeight(line) {
+                tracker.setHeight(height)
+            } else if let titleLine, stream == .stdout, let title = CommandBuilder.printedTitle(line) {
                 titleLine.offer(title)
             } else if line.contains("Destination:"), let number = Self.partNumber(in: line),
                (1...segments.count).contains(number) {
@@ -1218,6 +1225,7 @@ private final class ProgressTracker: @unchecked Sendable {
     private var lastSent = -1.0
     private var currentBytes: Int64?
     private var usedFallback = false
+    private var currentHeight: Int?
 
     init(id: String, segmentCount: Int, continuation: AsyncStream<JobStatus>.Continuation) {
         self.id = id
@@ -1229,6 +1237,7 @@ private final class ProgressTracker: @unchecked Sendable {
     var fraction: Double { lock.withLock { currentFraction } }
     var bytes: Int64? { lock.withLock { currentBytes } }
     var fallbackUsed: Bool { lock.withLock { usedFallback } }
+    var height: Int? { lock.withLock { currentHeight } }
 
     /// Forgets all progress, for a new attempt from segment 0 (the media fallback). Publishes nothing.
     func reset() {
@@ -1237,6 +1246,7 @@ private final class ProgressTracker: @unchecked Sendable {
             currentFraction = 0
             lastSent = -1
             currentBytes = nil
+            currentHeight = nil
         }
     }
 
@@ -1250,6 +1260,16 @@ private final class ProgressTracker: @unchecked Sendable {
         lock.withLock {
             guard bytes != currentBytes else { return }
             currentBytes = bytes
+            update(segmentFraction: 0, force: true)
+        }
+    }
+
+    /// The video height being downloaded; publishes a status when a known one changed. Nil
+    /// (unknown) keeps the current one.
+    func setHeight(_ height: Int?) {
+        lock.withLock {
+            guard let height, height != currentHeight else { return }
+            currentHeight = height
             update(segmentFraction: 0, force: true)
         }
     }
@@ -1279,7 +1299,7 @@ private final class ProgressTracker: @unchecked Sendable {
         continuation.yield(JobStatus(
             id: id, state: .running, segmentIndex: currentIndex, segmentCount: segmentCount,
             fraction: currentFraction, message: message, bytes: currentBytes,
-            fallbackUsed: usedFallback ? true : nil
+            fallbackUsed: usedFallback ? true : nil, height: currentHeight
         ))
     }
 }

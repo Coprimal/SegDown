@@ -57,6 +57,8 @@ struct DASHManifestTests {
 
         let audio = try #require(manifest.audio)
         #expect(manifest.video.codecs == "avc1.f4000c")
+        #expect(manifest.video.height == 180)
+        #expect(audio.height == nil)
         #expect(audio.codecs == "mp4a.40.2")
         #expect(manifest.video.ext == "mp4" && audio.ext == "mp4")
 

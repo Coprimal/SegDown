@@ -158,11 +158,12 @@ public enum CommandBuilder {
     /// (checked with yt-dlp 2026.08.19), so a dropped connection resumes there too. An HLS format
     /// gets them on its playlist request only.
     ///
-    /// `printTitle` makes the download print the video's title on stdout as a `titleMarker` line
-    /// (see `printedTitle`), once per section before its `Destination:` line, so the page is read
-    /// only once. `--print` implies `--quiet`, which would hide the `Destination:` and progress
-    /// lines; `--no-quiet` keeps them. `before_dl` does not imply `--simulate` (checked with
-    /// yt-dlp 2026.08.19: the section was downloaded).
+    /// Every download prints the chosen format's height on stdout as a `heightMarker` line (see
+    /// `printedHeight`), and `printTitle` the video's title as a `titleMarker` line (see
+    /// `printedTitle`), once per section before its `Destination:` line, so the page is read only
+    /// once. `--print` implies `--quiet`, which would hide the `Destination:` and progress lines;
+    /// `--no-quiet` keeps them. `before_dl` does not imply `--simulate` (checked with yt-dlp
+    /// 2026.08.19: the section was downloaded).
     public static func ytDlp(
         url: URL,
         segments: [Segment],
@@ -195,9 +196,11 @@ public enum CommandBuilder {
             args.append("--force-keyframes-at-cuts")
         }
         args += ["--downloader-args", "ffmpeg_i:-reconnect 1 -reconnect_on_network_error 1 -reconnect_delay_max 10"]
+        args += ["--print", "before_dl:\(heightMarker)%(height)s"]
         if printTitle {
-            args += ["--print", "before_dl:\(titleMarker)%(extractor_key)s:%(title)s", "--no-quiet"]
+            args += ["--print", "before_dl:\(titleMarker)%(extractor_key)s:%(title)s"]
         }
+        args.append("--no-quiet")
         args += ["-P", tempDirectory.path, "-o", "part-%(autonumber)03d.%(ext)s"]
         args += ["--", url.absoluteString]
         return args
@@ -213,6 +216,16 @@ public enum CommandBuilder {
         let rest = line.dropFirst(titleMarker.count)
         guard let colon = rest.firstIndex(of: ":"), rest[..<colon] != "Generic" else { return nil }
         return String(rest[rest.index(after: colon)...])
+    }
+
+    /// Starts the height line `ytDlp` prints: `segdown-height:<height>` (`NA` when yt-dlp does not know it).
+    static let heightMarker = "segdown-height:"
+
+    /// The height in a `heightMarker` line when it is an integer in 1...8640, else nil.
+    static func printedHeight(_ line: String) -> Int? {
+        guard line.hasPrefix(heightMarker), let height = Int(line.dropFirst(heightMarker.count)),
+              (1...8640).contains(height) else { return nil }
+        return height
     }
 
     /// yt-dlp arguments that print the formats of the page `url` as one JSON array line

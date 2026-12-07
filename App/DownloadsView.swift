@@ -467,6 +467,9 @@ private struct DownloadCard: View {
                           ? status.outputs.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n")
                           : displayName)
                 Spacer(minLength: 8)
+                if let height = status.height {
+                    ResolutionBadge(height: height)
+                }
                 StateBadge(state: status.state, paused: item.paused)
             }
             HStack(spacing: 12) {
@@ -753,6 +756,23 @@ private struct StateBadge: View {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(Capsule().fill(solid ? color : color.opacity(0.15)))
+    }
+}
+
+/// The video height being downloaded ("1080p", "4K (2160p)") as a neutral capsule, as tall as `StateBadge`.
+private struct ResolutionBadge: View {
+    let height: Int
+
+    var body: some View {
+        Text(verbatim: SettingsView.heightTitle(height))
+            .font(.callout.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+            .fixedSize()
+            .help("Resolution")
     }
 }
 

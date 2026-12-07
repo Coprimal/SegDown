@@ -18,12 +18,15 @@ public struct DASHTrack: Sendable, Hashable {
     public var ext: String
     /// The Representation's `@codecs`, else the AdaptationSet's (`avc1.640028`, `vp8`…).
     public var codecs: String?
+    /// The Representation's `@height`, else the AdaptationSet's; nil when absent or not a positive integer.
+    public var height: Int?
     public var content: DASHTrackContent
 
-    public init(bandwidth: Int, ext: String, codecs: String? = nil, content: DASHTrackContent) {
+    public init(bandwidth: Int, ext: String, codecs: String? = nil, height: Int? = nil, content: DASHTrackContent) {
         self.bandwidth = bandwidth
         self.ext = ext
         self.codecs = codecs
+        self.height = height
         self.content = content
     }
 }
@@ -253,6 +256,7 @@ public struct DASHManifest: Sendable, Hashable {
         }
         return DASHTrack(
             bandwidth: bandwidth(rep), ext: ext, codecs: rep.attributes["codecs"] ?? set.attributes["codecs"],
+            height: (rep.attributes["height"] ?? set.attributes["height"]).flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil },
             content: content
         )
     }
