@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-07
+
+### Added
+
+- Download cards show the video's resolution (such as 1080p or 4K) next to the state badge when SegDown knows it: the format yt-dlp picked, the chosen HLS variant, or the DASH video track.
+
 ## [0.7.8] - 2026-11-27
 
 ### Added
