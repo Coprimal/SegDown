@@ -86,6 +86,11 @@
           "version": "0.7.8",
           "update_link": "https://github.com/Coprimal/SegDown/releases/download/v0.7.8/SegDown-firefox-0.7.8.xpi",
           "update_hash": "sha256:bc3d220294a4c5582ad81bb1bde54e39c466e4fdcd8b912a5ff52fe223dbc9e8"
+        },
+        {
+          "version": "0.7.9",
+          "update_link": "https://github.com/Coprimal/SegDown/releases/download/v0.7.9/SegDown-firefox-0.7.9.xpi",
+          "update_hash": "sha256:3d56c466504d183e73cf6db24a15a8b112c9810718931f8f3cb0c280d50f0b3f"
         }
       ]
     }
